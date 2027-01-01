@@ -291,6 +291,8 @@ public class RocksDBStore implements KeyValueStore<Bytes, byte[]>, BatchWritingS
                 }
             } catch (final ProcessorStateException e) {
                 final String message = "State store " + name + " didn't find a valid state, since under EOS it has the risk of getting uncommitted data in stores";
+                log.warn("{}. Task {} will be marked as corrupted, and its state will be wiped and restored from the changelog.",
+                    message, taskId, e);
                 throw new TaskCorruptedException(Set.of(taskId), new ProcessorStateException(message, e));
             }  catch (final StreamsException fatal) {
                 final String fatalMessage = "Fatal error while opening store " + name;

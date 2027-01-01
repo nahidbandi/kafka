@@ -38,6 +38,7 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 import org.apache.kafka.common.serialization.UUIDSerializer;
 import org.apache.kafka.common.utils.Bytes;
+import org.apache.kafka.common.utils.LogCaptureAppender;
 import org.apache.kafka.common.utils.MockTime;
 import org.apache.kafka.common.utils.Time;
 import org.apache.kafka.common.utils.Utils;
@@ -69,6 +70,7 @@ import org.apache.kafka.test.MockRocksDbConfigSetter;
 import org.apache.kafka.test.StreamsTestUtils;
 import org.apache.kafka.test.TestUtils;
 
+import org.apache.logging.log4j.Level;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -316,9 +318,13 @@ public class RocksDBStoreTest extends AbstractKeyValueStoreTest {
 
         overwritePersistedStoreStatusToOpen();
 
-        final TaskCorruptedException stateException = assertThrows(TaskCorruptedException.class, () -> rocksDBStore.init(eosContext, rocksDBStore));
-        assertEquals("Tasks [0_0] are corrupted and hence need to be re-initialized", stateException.getMessage());
-        assertEquals("State store " + DB_NAME + " didn't find a valid state, since under EOS it has the risk of getting uncommitted data in stores", stateException.getCause().getMessage());
+        try (final LogCaptureAppender appender = LogCaptureAppender.createAndRegister(RocksDBStore.class)) {
+            final TaskCorruptedException stateException = assertThrows(TaskCorruptedException.class, () -> rocksDBStore.init(eosContext, rocksDBStore));
+            assertEquals("Tasks [0_0] are corrupted and hence need to be re-initialized", stateException.getMessage());
+            assertEquals("State store " + DB_NAME + " didn't find a valid state, since under EOS it has the risk of getting uncommitted data in stores", stateException.getCause().getMessage());
+            assertTrue(appender.getMessages(Level.WARN).stream()
+                .anyMatch(message -> message.contains("State store " + DB_NAME + " didn't find a valid state")));
+        }
         rocksDBStore.close();
     }
 

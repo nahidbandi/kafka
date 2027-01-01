@@ -1199,10 +1199,15 @@ public class StreamTaskTest {
 
         task.addRecords(partition1, singletonList(getConsumerRecordWithOffsetAsTimestamp(0, 0L)));
 
-        assertThrows(
-            TaskCorruptedException.class,
-            () -> task.process(0)
-        );
+        try (final LogCaptureAppender appender = LogCaptureAppender.createAndRegister(StreamTask.class)) {
+            assertThrows(
+                TaskCorruptedException.class,
+                () -> task.process(0)
+            );
+
+            assertTrue(appender.getMessages(Level.WARN).stream()
+                .anyMatch(message -> message.contains("Timed out while processing a record")));
+        }
     }
 
     @Test

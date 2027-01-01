@@ -440,8 +440,6 @@ public class TaskManager {
     //       handled by Streams library itself
     private void maybeThrowTaskExceptions(final Map<TaskId, RuntimeException> taskExceptions) {
         if (!taskExceptions.isEmpty()) {
-            log.error("Get exceptions for the following tasks: {}", taskExceptions);
-
             final Set<TaskId> aggregatedCorruptedTaskIds = new HashSet<>();
             StreamsException lastFatal = null;
             TaskMigratedException lastTaskMigrated = null;
@@ -468,8 +466,14 @@ public class TaskManager {
             }
 
             if (lastFatal != null) {
+                log.error("Get exceptions for the following tasks: {}", taskExceptions);
                 throw lastFatal;
-            } else if (lastTaskMigrated != null) {
+            }
+
+            // TaskMigratedException and TaskCorruptedException are not fatal: Kafka Streams recovers from them by
+            // itself (rejoin the group, or wipe and restore the state), so they should not be reported as an error
+            log.warn("Get exceptions for the following tasks: {}", taskExceptions);
+            if (lastTaskMigrated != null) {
                 throw lastTaskMigrated;
             } else {
                 throw new TaskCorruptedException(aggregatedCorruptedTaskIds);

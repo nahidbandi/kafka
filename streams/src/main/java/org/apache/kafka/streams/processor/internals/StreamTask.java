@@ -869,6 +869,8 @@ public class StreamTask extends AbstractTask implements ProcessorNodePunctuator,
             if (!eosEnabled) {
                 throw timeoutException;
             } else {
+                log.warn("Timed out while processing a record. Since exactly-once is enabled, the task will be " +
+                    "marked as corrupted and re-initialized.", timeoutException);
                 record = null;
                 throw new TaskCorruptedException(Set.of(id));
             }
@@ -992,6 +994,8 @@ public class StreamTask extends AbstractTask implements ProcessorNodePunctuator,
             if (!eosEnabled) {
                 throw timeoutException;
             } else {
+                log.warn("Timed out while punctuating. Since exactly-once is enabled, the task will be " +
+                    "marked as corrupted and re-initialized.", timeoutException);
                 record = null;
                 throw new TaskCorruptedException(Set.of(id));
             }

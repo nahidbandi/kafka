@@ -2113,6 +2113,88 @@ public class TaskManagerTest {
     }
 
     @Test
+    public void shouldNotLogErrorWhenStateUpdaterOnlyReportsTaskCorruptedExceptions() {
+        final StreamTask statefulTask = statefulTask(taskId00, taskId00ChangelogPartitions)
+            .inState(State.RESTORING)
+            .withInputPartitions(taskId00Partitions).build();
+        final ExceptionAndTask exceptionAndTasks =
+            new ExceptionAndTask(new TaskCorruptedException(Collections.singleton(taskId00)), statefulTask);
+        when(stateUpdater.hasExceptionsAndFailedTasks()).thenReturn(true);
+        when(stateUpdater.drainExceptionsAndFailedTasks()).thenReturn(Collections.singletonList(exceptionAndTasks));
+
+        final TasksRegistry tasks = mock(TasksRegistry.class);
+        final TaskManager taskManager = setUpTaskManager(ProcessingMode.AT_LEAST_ONCE, tasks);
+
+        try (final LogCaptureAppender appender = LogCaptureAppender.createAndRegister(TaskManager.class)) {
+            assertThrows(
+                TaskCorruptedException.class,
+                () -> taskManager.checkStateUpdater(time.milliseconds(), noOpResetter)
+            );
+
+            assertTrue(appender.getMessages(Level.ERROR).isEmpty());
+            assertTrue(appender.getMessages(Level.WARN).stream()
+                .anyMatch(message -> message.contains("Get exceptions for the following tasks")));
+        }
+    }
+
+    @Test
+    public void shouldNotLogErrorWhenStateUpdaterOnlyReportsTaskMigratedExceptions() {
+        final StreamTask statefulTask = statefulTask(taskId00, taskId00ChangelogPartitions)
+            .inState(State.RESTORING)
+            .withInputPartitions(taskId00Partitions).build();
+        final TaskMigratedException exception = new TaskMigratedException("migrated");
+        final ExceptionAndTask exceptionAndTasks = new ExceptionAndTask(exception, statefulTask);
+        when(stateUpdater.hasExceptionsAndFailedTasks()).thenReturn(true);
+        when(stateUpdater.drainExceptionsAndFailedTasks()).thenReturn(Collections.singletonList(exceptionAndTasks));
+
+        final TasksRegistry tasks = mock(TasksRegistry.class);
+        final TaskManager taskManager = setUpTaskManager(ProcessingMode.AT_LEAST_ONCE, tasks);
+
+        try (final LogCaptureAppender appender = LogCaptureAppender.createAndRegister(TaskManager.class)) {
+            final TaskMigratedException thrown = assertThrows(
+                TaskMigratedException.class,
+                () -> taskManager.checkStateUpdater(time.milliseconds(), noOpResetter)
+            );
+
+            assertEquals(exception, thrown);
+            assertTrue(appender.getMessages(Level.ERROR).isEmpty());
+            assertTrue(appender.getMessages(Level.WARN).stream()
+                .anyMatch(message -> message.contains("Get exceptions for the following tasks")));
+        }
+    }
+
+    @Test
+    public void shouldLogErrorWhenStateUpdaterReportsFatalExceptionTogetherWithTaskCorruptedException() {
+        final StreamTask statefulTask0 = statefulTask(taskId00, taskId00ChangelogPartitions)
+            .inState(State.RESTORING)
+            .withInputPartitions(taskId00Partitions).build();
+        final StreamTask statefulTask1 = statefulTask(taskId01, taskId01ChangelogPartitions)
+            .inState(State.RESTORING)
+            .withInputPartitions(taskId01Partitions).build();
+        final StreamsException fatal = new StreamsException("boom!");
+        final ExceptionAndTask exceptionAndTasks0 = new ExceptionAndTask(fatal, statefulTask0);
+        final ExceptionAndTask exceptionAndTasks1 =
+            new ExceptionAndTask(new TaskCorruptedException(Collections.singleton(taskId01)), statefulTask1);
+        when(stateUpdater.hasExceptionsAndFailedTasks()).thenReturn(true);
+        when(stateUpdater.drainExceptionsAndFailedTasks()).thenReturn(Arrays.asList(exceptionAndTasks0, exceptionAndTasks1));
+
+        final TasksRegistry tasks = mock(TasksRegistry.class);
+        final TaskManager taskManager = setUpTaskManager(ProcessingMode.AT_LEAST_ONCE, tasks);
+
+        try (final LogCaptureAppender appender = LogCaptureAppender.createAndRegister(TaskManager.class)) {
+            final StreamsException thrown = assertThrows(
+                StreamsException.class,
+                () -> taskManager.checkStateUpdater(time.milliseconds(), noOpResetter)
+            );
+
+            assertEquals(fatal, thrown);
+            assertTrue(appender.getMessages(Level.ERROR).stream()
+                .anyMatch(message -> message.contains("Get exceptions for the following tasks")));
+        }
+    }
+
+
+    @Test
     public void shouldAddSubscribedTopicsFromAssignmentToTopologyMetadata() {
         final Map<TaskId, Set<TopicPartition>> activeTasksAssignment = mkMap(
             mkEntry(taskId01, Set.of(t1p1)),
